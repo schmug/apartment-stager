@@ -1,0 +1,185 @@
+# CLAUDE.md
+
+This file is project memory for Claude Code working on `apartment-stager`. Read it before making changes.
+
+## What this is
+
+A small browser-based floor plan staging tool for one user. Single-page app, no backend, no framework, no bundler. Plain HTML + ES modules + Konva.js (loaded from CDN). Deployed as a static site to Cloudflare Pages.
+
+The tool lets the user trace over a floor plan PDF/image, calibrate the real-world scale, and drag to-scale furniture placeholders into rooms to compare layouts. See `SPEC.md` for the full product spec.
+
+## Current state
+
+Functional MVP. All five primary features work: Select, Wall, Calibrate (with magnifier), Crop (with magnifier), and the furniture library with rotate/resize/label/color. Multiple named layouts persist in localStorage. Export/import works. The "AI Suggestions" button copies a structured prompt to clipboard.
+
+Not yet deployed. Not yet a git repo (Cory will run `git init` himself or ask Claude Code to do it).
+
+## How to run locally
+
+The app requires being served over HTTP (not opened with `file://`) because it `fetch()`es `apartments/index.json`. Any static server works:
+
+```bash
+# Option 1: Python (no install needed)
+python3 -m http.server 8000
+
+# Option 2: Node
+npx serve .
+
+# Option 3: Wrangler (also works for deploy preview)
+npx wrangler pages dev .
+```
+
+Then open `http://localhost:8000` (or whatever port).
+
+## How to deploy
+
+Cloudflare Pages via Wrangler CLI. The whole repo IS the deployable artifact — there is no build step.
+
+```bash
+# First time only — log in
+npx wrangler login
+
+# Deploy the entire repo as a Pages project
+npx wrangler pages deploy . --project-name=apartment-stager
+```
+
+Wrangler will print a `*.pages.dev` URL. Subsequent deploys go to the same project. There is no `dist/` directory because there's no build.
+
+If Cory wants automatic deploys on push, he should connect the GitHub repo from the Cloudflare dashboard once it exists. **Don't try to do that from Claude Code** — it requires browser auth and dashboard access.
+
+## Project structure
+
+See `SPEC.md` for the full file map. Quick orientation:
+
+- `index.html` — shell, toolbar, sidebars, modal markup. Loads `src/app.js` as a module.
+- `src/app.js` — entry point. Async boot, wires all DOM events, kicks off rendering.
+- `src/state.js` — single mutable `state` object. Every other module imports it.
+- `src/canvas.js` — Konva stage + layers + the main `redrawAll()` / `drawX()` functions. **Coordinate transforms live here.**
+- `src/tools.js` — tool switching, keyboard shortcuts.
+- One file per feature: `calibrate.js`, `walls.js`, `crop.js`, `loupe.js`, `items.js`, `selection.js`, `layouts.js`, `ai.js`.
+- `src/library-data.js` — preset furniture list. Edit this to add/remove standard pieces.
+- `src/persistence.js` — localStorage I/O, scoped per apartment id.
+- `src/ui.js` — `$`, `escapeHtml`, modal helpers, status bar.
+- `apartments/<id>/apartment.json` — per-apartment manifest. Load via `?apt=<id>` URL param.
+- `apartments/<id>/floorplan.jpg` — the actual image (referenced from the manifest).
+- `apartments/index.json` — registry, with a `default` field.
+
+## Conventions
+
+- **No bundler. No framework. No TypeScript.** If you find yourself reaching for one, ask Cory first. The whole point is "easy to read, easy to edit, no build step."
+- **No external runtime deps** beyond Konva from CDN. Don't add npm runtime deps.
+- **ES modules with relative paths and `.js` extensions** (`import { x } from "./state.js"`). This is a hard requirement for native browser ES modules.
+- **One mutable `state` object** in `state.js`. Don't introduce a second one. Don't introduce Redux/Zustand/etc.
+- **Mutate then redraw.** After mutating state, call `redrawAll()` (full) or a more targeted `drawItems()` / `drawWalls()` / `drawBackground()`. There is no observer pattern.
+- **Save after mutating persistent state.** Call `saveLayouts()` or `saveBgPrefs()` immediately after the mutation. Don't batch.
+- **2-space indent, double quotes for strings.** Match existing files.
+- **Keep comments for the *why*, not the *what*.** The existing modules are sparingly commented but the comments that exist explain coordinate systems and gotchas.
+- **Don't add tests yet.** Manual smoke testing only. If you add a test runner, ask first.
+
+## Coordinate system (read this carefully)
+
+There are **three** coordinate systems and confusion between them is the most common source of bugs:
+
+1. **Image-natural pixels** — raw pixels of `floorplan.jpg`. Origin (0, 0) at top-left of the original image.
+2. **World coordinates** — same as image-natural pixels for the canvas layers. **Furniture `item.x`/`item.y` are in WORLD pixels.** **Walls are in FEET** (multiplied by `ppf()` at draw time). Yes, this asymmetry is historical and is in the SPEC's "open questions."
+3. **Stage / screen coordinates** — what the user sees and clicks. `state.zoom * world + state.pan`.
+
+Conversion helper: `stageToWorld(point)` in `src/canvas.js`. There is no `worldToStage` because Konva's per-layer transform handles it for rendered nodes.
+
+When a crop is applied, the bg image is positioned at `(crop.x, crop.y)` in world coords with `crop()` set so it shows only that region. World coords do NOT shift when you crop — items keep their position relative to the original image origin.
+
+## State and persistence
+
+`localStorage` keys are scoped per apartment id:
+
+- `apartment-stager:<id>:layouts:v1`
+- `apartment-stager:<id>:bg:v1`
+
+The `:v1` suffix is intentional — bump it if you make a backwards-incompatible schema change to layouts or bg prefs, and write a migration.
+
+Boot order (in `src/app.js`):
+
+1. Init modal + late-bound select callbacks.
+2. `loadApartment()` — fetch `apartments/index.json`, then the per-apartment manifest.
+3. `loadBgPrefs()` (depends on `state.apartment.id`).
+4. Wire all DOM events.
+5. `loadLayouts()`; if empty, create "Layout 1".
+6. `loadFloorplan()` — async, sets `state.floorplanLoaded = true` when done and triggers a redraw.
+7. Initial `fitStage()` + `zoomFit`.
+
+Order matters. If you reorder, double-check that the apartment id is set before any persistence call.
+
+## Adding a new feature — checklist
+
+- Does it need new state? Add to `src/state.js`. Don't introduce a second state object.
+- Does it need persistence? Add it to `saveBgPrefs` / `loadBgPrefs` (or layouts) in `src/persistence.js`. Bump `:v1` if you break the schema.
+- Does it need a new tool mode? Add a button in `index.html`, a case in `setTool()` in `src/tools.js`, a keyboard shortcut, and a click/drag handler in `src/app.js`'s `wireStageEvents()`.
+- Does it touch the canvas? Add a draw function in `src/canvas.js` and call it from `redrawAll()` (or call directly).
+- Does it need a UI panel? Render it from a function in the relevant feature module, mount on a `#`-id `<div>` in `index.html`.
+- Update `SPEC.md` if it changes user-visible behavior or the data model.
+- Update this `CLAUDE.md` if it changes a convention or adds a non-obvious gotcha.
+
+## Adding a new apartment
+
+1. `mkdir apartments/<new-id>`.
+2. Drop in `floorplan.jpg`.
+3. Create `apartment.json` with the schema documented in `SPEC.md` (and check `apartments/elan-344/apartment.json` as a reference).
+4. Add an entry to `apartments/index.json`.
+5. Open with `?apt=<new-id>` to test, or change `default` in `index.json`.
+
+The `floorplan.width` and `floorplan.height` fields must match the actual image dimensions or coordinate math breaks.
+
+## Things to NOT do
+
+- **Don't add a bundler** without asking first. Ditto frameworks (React/Vue/Svelte/Solid).
+- **Don't add npm runtime dependencies.** Konva from CDN is the only third-party runtime code allowed.
+- **Don't add a backend.** This is a static site by design. If a feature needs a backend, raise it as an open question, don't sneak one in.
+- **Don't store API keys in the repo.** If we add direct Claude API calls in the future, the key goes in a settings panel + localStorage, never in committed code.
+- **Don't reformat files you aren't editing.** Cory's diffs should be small.
+- **Don't switch the UI to light mode without asking.** The dark theme is intentional for evening tracing work.
+- **Don't add `.html` files in `src/`.** All HTML lives in `index.html`. The `src/` folder is JS + CSS only.
+- **Don't add tests for the sake of having tests.** If you add a test runner, it should run a real bug-catching scenario, not a smoke test.
+
+## Things to DO
+
+- **Update SPEC.md and this file** when you change user-visible behavior or conventions.
+- **Use `setStatus("...")`** for ephemeral feedback in the footer rather than `alert()`.
+- **Keep modules under ~300 lines.** If one is growing, split it before it becomes unreadable.
+- **Verify in a real browser** after non-trivial changes. The Konva CDN won't load in headless tests easily.
+- **Ask before deploying.** Don't run `wrangler pages deploy` without Cory's explicit OK.
+
+## Known gotchas
+
+- **Items vs walls coordinate mismatch.** Items use pixels, walls use feet. Both render correctly because draw functions multiply walls by `ppf()`. If you change the storage unit for one, change it for both, and write a migration.
+- **Calibration changes ppf but not item positions.** If a user calibrates *after* placing items, the items will visually move because their pixel positions are unchanged but `ppf` shifted. Documented in `SPEC.md` open questions.
+- **The `applyView()` function applies the same transform to all four layers.** Don't add a layer without including it in `applyView()`.
+- **Konva text inside a rotated group rotates with the group.** The label on furniture items rotates with the item, which is what we want.
+- **`localStorage.setItem` can throw** in private browsing or when quota is exceeded. We swallow the error, which is fine for now but worth a status message if it becomes an issue.
+- **`fetch()` fails with `file://`.** The app must be served over HTTP. The README mentions this; don't remove it.
+
+## Common Claude Code commands
+
+```bash
+# Smoke test by serving locally
+python3 -m http.server 8000
+
+# Install dev deps (just wrangler)
+npm install
+
+# Deploy preview build with wrangler
+npx wrangler pages dev .
+
+# Production deploy (ask Cory first)
+npx wrangler pages deploy . --project-name=apartment-stager
+
+# Lint check (no linter configured by default)
+node --check src/app.js  # syntax-check a single file
+```
+
+## When in doubt
+
+- Read `SPEC.md` for the user-facing intent.
+- Read this file for the conventions.
+- Read `src/state.js` for the data model.
+- Read `src/canvas.js` for the coordinate transforms and draw pipeline.
+- Ask Cory rather than guess.

@@ -1,0 +1,6 @@
+{
+  "apartments": [
+    { "id": "elan-344", "manifest": "./elan-344/apartment.json" }
+  ],
+  "default": "elan-344"
+}

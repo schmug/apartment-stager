@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Apartment Stager</title>
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<link rel="stylesheet" href="./src/styles.css" />
+<script src="https://unpkg.com/konva@9.3.16/konva.min.js"></script>
+</head>
+<body>
+<div class="app">
+  <header class="toolbar">
+    <div class="title" id="aptTitle">Apartment Stager</div>
+    <button id="toolSelect" class="active tool-btn" title="Select & move (V)">Select</button>
+    <button id="toolWall" class="tool-btn" title="Draw wall (W)">Wall</button>
+    <button id="toolCalibrate" class="tool-btn" title="Calibrate scale (C)">Calibrate</button>
+    <button id="toolCrop" class="tool-btn" title="Crop background (X)">Crop</button>
+    <div class="sep"></div>
+    <button id="bgToggle" title="Toggle floor plan background">BG</button>
+    <input id="bgOpacity" type="range" min="0" max="100" value="55" style="width:90px" title="Background opacity" />
+    <button id="resetCrop" title="Reset crop to full image">Reset Crop</button>
+    <div class="sep"></div>
+    <button id="zoomOut">−</button>
+    <select id="zoomPicker" title="Zoom level">
+      <option value="0.25">25%</option>
+      <option value="0.5">50%</option>
+      <option value="0.75">75%</option>
+      <option value="1" selected>100%</option>
+      <option value="1.25">125%</option>
+      <option value="1.5">150%</option>
+      <option value="2">200%</option>
+      <option value="3">300%</option>
+      <option value="4">400%</option>
+      <option value="5">500%</option>
+    </select>
+    <button id="zoomIn">+</button>
+    <button id="zoomFit" title="Fit to window">Fit</button>
+    <div class="right">
+      <button id="aiPrompt" title="Generate prompt for Claude">AI Suggestions</button>
+      <button id="exportJson">Export</button>
+      <button id="importJson">Import</button>
+      <input id="fileInput" type="file" accept="application/json" style="display:none" />
+    </div>
+  </header>
+
+  <aside class="left">
+    <h3>Apartment</h3>
+    <div class="notes" id="aptNotes">Loading…</div>
+    <hr />
+    <h3>Furniture Library</h3>
+    <div class="muted" style="font-size:10px;margin-bottom:6px">Click to add to canvas. Sizes shown are W×D in feet.</div>
+    <div id="library"></div>
+    <hr />
+    <h3>Add Custom</h3>
+    <div class="add-furn">
+      <input id="customName" placeholder="Name (e.g. My couch)" />
+      <input id="customW" placeholder="W ft" type="number" step="0.1" />
+      <input id="customD" placeholder="D ft" type="number" step="0.1" />
+    </div>
+    <button id="addCustom" style="width:100%;margin-top:5px">+ Add Custom Piece</button>
+  </aside>
+
+  <main class="center">
+    <div id="canvasHost"></div>
+    <div id="scaleTip" class="scale-tip">
+      <div id="scaleTipText">Click two points on a known wall, then enter its real length.</div>
+      <div class="tip-row">
+        <span>Loupe zoom:</span>
+        <input id="loupeZoom" type="range" min="2" max="20" step="0.5" value="6" />
+        <span id="loupeZoomLabel" style="min-width:34px;text-align:right">6×</span>
+        <button id="loupeOff" title="Hide magnifier">Hide</button>
+      </div>
+    </div>
+    <canvas id="loupe" width="180" height="180"></canvas>
+    <div id="cropOverlay"></div>
+  </main>
+
+  <aside class="right">
+    <h3>Layouts</h3>
+    <div id="layoutList"></div>
+    <div class="btn-row" style="margin-top:6px">
+      <button id="newLayout">+ New</button>
+      <button id="dupLayout">Duplicate</button>
+      <button id="renameLayout">Rename</button>
+      <button id="deleteLayout" class="danger">Delete</button>
+    </div>
+    <hr />
+    <h3>Selection</h3>
+    <div id="selPanel">
+      <div class="muted" style="font-size:11px">Nothing selected. Click an item on the canvas.</div>
+    </div>
+    <hr />
+    <details>
+      <summary>Help &amp; Shortcuts</summary>
+      <div class="notes" style="margin-top:6px">
+        <span class="kbd">V</span> Select · <span class="kbd">W</span> Wall · <span class="kbd">C</span> Calibrate · <span class="kbd">X</span> Crop<br />
+        <span class="kbd">R</span> Rotate 15° · <span class="kbd">Shift+R</span> -15° · <span class="kbd">Q</span> Rotate 90°<br />
+        <span class="kbd">Del</span> Delete selected · <span class="kbd">D</span> Duplicate selected<br />
+        <span class="kbd">Esc</span> Cancel · <span class="kbd">Space+drag</span> Pan · <span class="kbd">Scroll</span> Zoom · <span class="kbd">Arrows</span> Nudge<br />
+        <br />
+        <b>Workflow:</b> Calibrate against a known wall, optionally Crop the floor plan to remove branding/whitespace, then drag furniture from the library. Magnifier appears in Calibrate &amp; Crop modes for precision.
+      </div>
+    </details>
+  </aside>
+
+  <div class="footer">
+    <span>Scale: <b id="footScale">not calibrated</b></span>
+    <span>Cursor: <b id="footCursor">—</b></span>
+    <span>Items: <b id="footCount">0</b></span>
+    <span style="margin-left:auto" id="footStatus" class="muted">Ready</span>
+  </div>
+</div>
+
+<div class="modal-bg" id="modalBg">
+  <div class="modal" id="modalContent"></div>
+</div>
+
+<script type="module" src="./src/app.js"></script>
+</body>
+</html>

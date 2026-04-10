@@ -1,0 +1,15 @@
+{
+  "name": "apartment-stager",
+  "version": "0.1.0",
+  "description": "Tiny browser-based floor plan staging tool. Plain HTML + ES modules + Konva.js. No bundler.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler pages dev .",
+    "deploy": "wrangler pages deploy . --project-name=apartment-stager",
+    "serve": "python3 -m http.server 8000"
+  },
+  "devDependencies": {
+    "wrangler": "^3.78.0"
+  }
+}
