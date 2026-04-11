@@ -164,6 +164,7 @@ The `floorplan.width` and `floorplan.height` fields must match the actual image 
 - **Konva text inside a rotated group rotates with the group.** The label on furniture items rotates with the item, which is what we want.
 - **`localStorage.setItem` can throw** in private browsing or when quota is exceeded. We swallow the error, which is fine for now but worth a status message if it becomes an issue.
 - **`fetch()` fails with `file://`.** The app must be served over HTTP. The README mentions this; don't remove it.
+- **Konva hit detection breaks in Brave with Shields on.** Brave's fingerprinting protection farbles `canvas.getImageData()` results, which silently breaks Konva's hit canvas — shapes render fine but clicks never select anything. `stage.getAllIntersections(point)` called from the console still finds the correct shape, but during a real mouse event `e.target === stage` and `stage.getIntersection(pointer)` returns `null` at the exact same point. Works fine in Chrome. Fix is user-side: click the Brave lion icon on the site and disable Shields, or set "Allow all fingerprinting" for that origin. Any canvas library that uses a pixel-based hit canvas (Fabric.js, PixiJS, etc.) has the same issue. If this ever needs a real code fix, the approach is JS-side geometric hit testing against `L.items` in `wireStageEvents()`, bypassing Konva's event system for selection clicks.
 
 ## Common Claude Code commands
 
