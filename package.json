@@ -1,6 +1,6 @@
 {
   "name": "apartment-stager",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Tiny browser-based floor plan staging tool. Plain HTML + ES modules + Konva.js. No bundler.",
   "private": true,
   "type": "module",
