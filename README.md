@@ -53,17 +53,23 @@ Hold **Space** + drag to pan. Scroll wheel to zoom around the cursor. Arrow keys
 
 ## Deploying to Cloudflare Pages
 
-The whole repo IS the deployable artifact — there is no build step.
+The Pages project is connected to [`schmug/apartment-stager`](https://github.com/schmug/apartment-stager) on GitHub. `git push` to `main` triggers an automatic Cloudflare Pages build and deploy to <https://apartment-stager.pages.dev>. The whole repo IS the deployable artifact — no build command, no output directory beyond the repo root, no build step.
 
 ```bash
-# First time only
-npx wrangler login
+git push
+```
 
-# Deploy
+That's the whole deploy workflow.
+
+### Emergency / manual deploy
+
+If the GitHub integration is unavailable and you need to ship out-of-band:
+
+```bash
 npx wrangler pages deploy . --project-name=apartment-stager
 ```
 
-Subsequent deploys go to the same project. For automatic deploys on push, connect the GitHub repo from the Cloudflare dashboard once it exists.
+Use sparingly — the next `git push` to `main` will overwrite this.
 
 ## Project structure
 

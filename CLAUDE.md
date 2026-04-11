@@ -12,7 +12,7 @@ The tool lets the user trace over a floor plan PDF/image, calibrate the real-wor
 
 Functional MVP. All five primary features work: Select, Wall, Calibrate (with magnifier), Crop (with magnifier), and the furniture library with rotate/resize/label/color. Multiple named layouts persist in localStorage. Export/import works. The "AI Suggestions" button copies a structured prompt to clipboard.
 
-Not yet deployed. Not yet a git repo (Cory will run `git init` himself or ask Claude Code to do it).
+Deployed at <https://apartment-stager.pages.dev> via the Cloudflare Pages GitHub integration. Source lives at <https://github.com/schmug/apartment-stager> (private). `git push` to `main` auto-deploys.
 
 ## How to run locally
 
@@ -33,19 +33,27 @@ Then open `http://localhost:8000` (or whatever port).
 
 ## How to deploy
 
-Cloudflare Pages via Wrangler CLI. The whole repo IS the deployable artifact — there is no build step.
+The Pages project (`apartment-stager` → <https://apartment-stager.pages.dev>) is connected to `schmug/apartment-stager` on GitHub. Deploys are automatic — `git push` to `main` triggers a Cloudflare Pages build. The repo root IS the output directory; there is no build command, no `dist/`, nothing to compile.
 
 ```bash
-# First time only — log in
-npx wrangler login
+# Ship a change
+git push
 
-# Deploy the entire repo as a Pages project
+# Watch for the new deployment to appear
+npx wrangler pages deployment list --project-name=apartment-stager
+```
+
+Deploys typically land within a minute or two of the push.
+
+### Manual / emergency deploy
+
+If the GitHub integration breaks and a hotfix is needed out-of-band:
+
+```bash
 npx wrangler pages deploy . --project-name=apartment-stager
 ```
 
-Wrangler will print a `*.pages.dev` URL. Subsequent deploys go to the same project. There is no `dist/` directory because there's no build.
-
-If Cory wants automatic deploys on push, he should connect the GitHub repo from the Cloudflare dashboard once it exists. **Don't try to do that from Claude Code** — it requires browser auth and dashboard access.
+Don't make this a habit — the next `git push` will overwrite whatever you uploaded this way. If the manual path is being used more than once, fix the Git integration instead.
 
 ## Project structure
 
@@ -146,7 +154,7 @@ The `floorplan.width` and `floorplan.height` fields must match the actual image 
 - **Use `setStatus("...")`** for ephemeral feedback in the footer rather than `alert()`.
 - **Keep modules under ~300 lines.** If one is growing, split it before it becomes unreadable.
 - **Verify in a real browser** after non-trivial changes. The Konva CDN won't load in headless tests easily.
-- **Ask before deploying.** Don't run `wrangler pages deploy` without Cory's explicit OK.
+- **Ask before shipping.** `git push` to `main` auto-deploys to production. Don't push speculative or WIP commits without Cory's explicit OK. Same rule for `wrangler pages deploy` (the out-of-band path).
 
 ## Known gotchas
 
@@ -166,10 +174,13 @@ python3 -m http.server 8000
 # Install dev deps (just wrangler)
 npm install
 
-# Deploy preview build with wrangler
+# Local dev server with wrangler (matches prod runtime)
 npx wrangler pages dev .
 
-# Production deploy (ask Cory first)
+# Production deploy: just push — auto-deploys via Pages GitHub integration
+git push
+
+# Out-of-band production deploy (ask Cory first — overwritten by next git push)
 npx wrangler pages deploy . --project-name=apartment-stager
 
 # Lint check (no linter configured by default)
