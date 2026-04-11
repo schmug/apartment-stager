@@ -82,8 +82,7 @@ apartment-stager/
 ├── SPEC.md                 product spec
 ├── CLAUDE.md               project memory for Claude Code
 ├── README.md               this file
-├── package.json            dev deps only (wrangler)
-└── wrangler.toml           Cloudflare Pages config
+└── package.json            dev deps only (wrangler)
 ```
 
 ## License

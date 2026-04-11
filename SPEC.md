@@ -158,8 +158,7 @@ apartment-stager/
 ├── SPEC.md                 (this file)
 ├── CLAUDE.md               project memory for Claude Code
 ├── .gitignore
-├── package.json            dev deps only (wrangler)
-└── wrangler.toml           Cloudflare Pages config
+└── package.json            dev deps only (wrangler)
 ```
 
 ### Tools
