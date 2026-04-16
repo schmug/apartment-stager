@@ -1,4 +1,4 @@
-// Entry point. Loads the apartment manifest, boots Konva, wires events,
+// Entry point. Boots Konva, loads a floorplan from IndexedDB (or prompts upload),
 // hydrates persistent state, and sets up the initial view.
 
 import { state, newLayoutObj } from "./state.js";
@@ -24,27 +24,73 @@ import {
 } from "./layouts.js";
 import { openAiPrompt } from "./ai.js";
 import { initModal, $, setStatus } from "./ui.js";
+import { getFloorplan, deleteFloorplan } from "./storage.js";
+import {
+  showUploadOverlay, hideUploadOverlay, runUploadFlow,
+  populateStateFromRecord, editMetadata,
+} from "./upload.js";
 
-/* ---------------- Apartment loading ---------------- */
-async function loadApartment() {
-  // Allow ?apt=elan-344 in URL; default to apartments/index.json's "default".
-  const params = new URLSearchParams(location.search);
-  const idxRes = await fetch("./apartments/index.json");
-  const idx = await idxRes.json();
-  const wantedId = params.get("apt") || idx.default;
-  const entry = idx.apartments.find((a) => a.id === wantedId) || idx.apartments[0];
-  const manifestUrl = new URL(entry.manifest, new URL("./apartments/", location.href)).href;
-  const apt = await (await fetch(manifestUrl)).json();
-  // Resolve floorplan src to an absolute URL based on the manifest location
-  apt.__floorplanSrc = new URL(apt.floorplan.src, manifestUrl).href;
-  state.apartment = apt;
-  document.title = `${apt.name} — Apartment Stager`;
-  $("#aptTitle").textContent = `${apt.name} · Stager`;
-  const rooms = apt.rooms.map((r) => `${r.name} ${r.wFt}'×${r.dFt}'`).join(" · ");
-  $("#aptNotes").innerHTML =
-    `<b>${apt.name}</b> · ${apt.sqft} sq ft · ${apt.beds} bed / ${apt.baths} bath<br/>` +
-    `${rooms}<br/>` +
-    apt.notes.map((n) => `<span class="muted">${n}</span>`).join(" · ");
+/* ---------------- Floorplan loading (IndexedDB or upload) ---------------- */
+async function loadOrUploadFloorplan() {
+  let record;
+  try {
+    record = await getFloorplan();
+  } catch (e) {
+    console.warn("IndexedDB unavailable, falling back to upload", e);
+  }
+
+  if (record) {
+    populateStateFromRecord(record);
+    hideUploadOverlay();
+    return;
+  }
+
+  // No saved floorplan — show upload UI and wait for user
+  showUploadOverlay();
+  return new Promise((resolve) => {
+    wireUploadHandlers(resolve);
+  });
+}
+
+function wireUploadHandlers(onComplete) {
+  const dropZone = $("#dropZone");
+  const browseBtn = $("#browseBtn");
+  const fileInput = $("#floorplanInput");
+
+  browseBtn.onclick = () => fileInput.click();
+
+  fileInput.onchange = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      await runUploadFlow(file);
+      hideUploadOverlay();
+      if (onComplete) onComplete();
+    } catch (err) {
+      setStatus("Upload failed: " + err.message, 5000);
+    }
+  };
+
+  dropZone.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    dropZone.classList.add("drag-over");
+  });
+  dropZone.addEventListener("dragleave", () => {
+    dropZone.classList.remove("drag-over");
+  });
+  dropZone.addEventListener("drop", async (e) => {
+    e.preventDefault();
+    dropZone.classList.remove("drag-over");
+    const file = e.dataTransfer.files[0];
+    if (!file) return;
+    try {
+      await runUploadFlow(file);
+      hideUploadOverlay();
+      if (onComplete) onComplete();
+    } catch (err) {
+      setStatus("Upload failed: " + err.message, 5000);
+    }
+  });
 }
 
 /* ---------------- Stage event wiring ---------------- */
@@ -198,25 +244,32 @@ function wireLayoutButtons() {
   $("#aiPrompt").onclick = () => openAiPrompt();
 }
 
-/* ---------------- Boot ---------------- */
-async function boot() {
-  initModal();
-  // Selection wiring (late-bound to avoid circular import)
-  setItemClickHandler((id) => selectItem(id));
-  setSelectCallback((id) => (id ? selectItem(id) : clearSelection()));
+/* ---------------- Upload-related sidebar buttons ---------------- */
+function wireUploadButtons() {
+  $("#editInfo").onclick = () => editMetadata();
+  $("#uploadNew").onclick = async () => {
+    if (!confirm("This will replace your current floor plan and start fresh.\nExport your layouts first if you want to keep them.\n\nContinue?")) return;
+    try {
+      await deleteFloorplan();
+    } catch (e) {
+      // IndexedDB error — proceed anyway, user can re-upload
+    }
+    // Clear current state
+    state.apartment = null;
+    state.floorplanLoaded = false;
+    state.layouts = {};
+    state.currentLayout = null;
+    showUploadOverlay();
+    // Re-wire upload handlers; when complete, re-run the post-load sequence
+    wireUploadHandlers(() => {
+      postFloorplanLoad();
+    });
+  };
+}
 
-  await loadApartment();
-
+/** Shared post-load sequence: hydrate layouts, load floorplan image, render UI. */
+function postFloorplanLoad() {
   loadBgPrefs();
-  renderLibrary();
-  wireCustomFurniture();
-  wireToolButtons();
-  wireZoomControls();
-  wireBgControls();
-  wireLayoutButtons();
-  wireKeyboardShortcuts();
-  wireStageEvents();
-  initLoupe();
 
   if (!loadLayouts() || Object.keys(state.layouts).length === 0) {
     state.layouts["Layout 1"] = newLayoutObj("Layout 1");
@@ -224,17 +277,43 @@ async function boot() {
     saveLayouts();
   }
 
-  // Sync UI controls to loaded prefs
   $("#bgOpacity").value = String(Math.round(state.bgOpacity * 100));
-
   loadFloorplan();
   renderLayoutList();
   fitStage();
   setTimeout(() => $("#zoomFit").click(), 80);
   renderSelectionPanel();
+  setStatus("Loaded. Press C to calibrate, X to crop the background.", 5000);
+}
+
+/* ---------------- Boot ---------------- */
+async function boot() {
+  initModal();
+  // Selection wiring (late-bound to avoid circular import)
+  setItemClickHandler((id) => selectItem(id));
+  setSelectCallback((id) => (id ? selectItem(id) : clearSelection()));
+
+  // Wire all UI controls before the floorplan loads (they're inert if no-floorplan class is set)
+  renderLibrary();
+  wireCustomFurniture();
+  wireToolButtons();
+  wireZoomControls();
+  wireBgControls();
+  wireLayoutButtons();
+  wireUploadButtons();
+  wireKeyboardShortcuts();
+  wireStageEvents();
+  initLoupe();
+  // Set pdf.js worker source
+  if (typeof pdfjsLib !== "undefined") {
+    pdfjsLib.GlobalWorkerOptions.workerSrc =
+      "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.9.155/pdf.worker.min.js";
+  }
+
+  await loadOrUploadFloorplan();
+  postFloorplanLoad();
 
   window.addEventListener("resize", fitStage);
-  setStatus("Loaded. Press C to calibrate, X to crop the background.", 5000);
 }
 
 boot().catch((err) => {

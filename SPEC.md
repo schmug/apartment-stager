@@ -2,11 +2,11 @@
 
 ## TL;DR
 
-A small browser-based tool for visually staging an apartment from a floor plan PDF. The user (one person, this is not a multi-tenant product) loads a floor plan as a tracing background, calibrates real-world scale by clicking a wall of known length, then drags to-scale furniture placeholders into rooms and saves multiple layout variants. There is no backend; everything lives in the browser.
+A small browser-based tool for visually staging an apartment from a floor plan image or PDF. Any user can upload their own floor plan, calibrate real-world scale by clicking a wall of known length, then drag to-scale furniture placeholders into rooms and save multiple layout variants. There is no backend; everything lives in the browser (IndexedDB for the floorplan image, localStorage for layouts and prefs).
 
 ## Problem
 
-The user is moving into a new apartment (Elan #344, 1047 sq ft) and wants to:
+Someone moving into a new apartment wants to:
 
 1. Understand the actual proportions of the unit before move-in.
 2. Try several furniture arrangements without measuring tape and graph paper.
@@ -17,7 +17,7 @@ Existing tools either require accounts (Floorplanner, Magicplan), produce drawin
 
 ## User
 
-Single user, technical, comfortable with the file system, opening HTML files locally, running CLI tools, and editing JSON. The tool should not over-invest in onboarding, polish, or guardrails meant for naive users.
+Any visitor with a floor plan image or PDF. The tool is publicly deployed and requires no signup or login. Technical and non-technical users alike — the interface is simple enough for anyone who can drag and drop a file.
 
 ## Goals
 
@@ -31,20 +31,19 @@ Single user, technical, comfortable with the file system, opening HTML files loc
 
 ## Non-goals
 
-- Multi-user accounts, sharing, real-time collaboration.
+- User accounts, sharing, real-time collaboration.
 - 3D rendering, walkthroughs, lighting simulation.
 - Furniture catalogs from real retailers (IKEA, Wayfair, etc.).
 - Automatic wall detection from PDFs.
 - AI suggestions called from the tool itself (the tool generates a prompt; the user pastes it manually). Future versions may add an API key panel.
 - Mobile-first design. Desktop primary; tablet usable; phone is not a target.
 
-## Users (just the one)
-
-- **Cory** — NCDPI K-12 Cybersecurity Program Lead. Moving to Elan #344. Wants to try a few layouts and get LLM feedback before move-in day.
-
 ## Scope (current)
 
-- One floor plan loaded as a background tracing image (the PDF the apartment marketing site provides).
+- User uploads a floor plan image (JPG/PNG) or PDF via drag-and-drop or file picker.
+- PDF page 1 is rendered to a bitmap via pdf.js (loaded from CDN).
+- Uploaded image is persisted in IndexedDB so it survives page reloads.
+- A minimal metadata form collects apartment name, sqft, and optional room names.
 - Calibration via two-point-and-prompt.
 - A magnifier loupe in calibrate and crop modes for precise clicks.
 - A crop tool to remove branding/whitespace around the floor plan.
@@ -52,7 +51,6 @@ Single user, technical, comfortable with the file system, opening HTML files loc
 - Drag, rotate, resize, label, and color any placed item via Konva Transformer.
 - Multiple named layouts in localStorage; export/import as JSON.
 - An "AI Suggestions" button that builds a structured prompt and copies to clipboard.
-- Apartment data is config-driven via `apartments/<id>/apartment.json` so future units can be added by dropping in a folder.
 - Deploys as a static site to Cloudflare Pages.
 
 ## Out of scope (current)
@@ -64,7 +62,7 @@ Single user, technical, comfortable with the file system, opening HTML files loc
 
 ## Personas of "later"
 
-- A second apartment for the user (the architecture already supports this via `apartments/index.json`).
+- Multi-floorplan manager (save and switch between multiple uploaded floorplans).
 - A "shareable read-only link" view (would need a backend or URL state encoder).
 
 ---
@@ -98,44 +96,33 @@ There are three coordinate systems and confusion between them is the most common
 
 ### Persistence
 
-`localStorage`, scoped per apartment id:
+Two storage layers:
 
-- `apartment-stager:<id>:layouts:v1` — `{ layouts, currentLayout }`
-- `apartment-stager:<id>:bg:v1` — `{ crop, bgVisible, bgOpacity, loupeMag, loupeEnabled }`
+- **IndexedDB** (`apartment-stager` database, `floorplans` object store) — stores the uploaded image blob and metadata (name, sqft, rooms, notes). One record at a time (single-floorplan mode). Each record gets a UUID via `crypto.randomUUID()`.
+- **localStorage**, scoped per floorplan UUID:
+  - `apartment-stager:<uuid>:layouts:v1` — `{ layouts, currentLayout }`
+  - `apartment-stager:<uuid>:bg:v1` — `{ crop, bgVisible, bgOpacity, loupeMag, loupeEnabled }`
 
 Layouts are also exportable to a JSON file (`exportJson`) and importable (`importJson`). Imports are destructive to current state by design — we ask `confirm()` first.
 
-### Apartment manifest
+### Floorplan upload
 
-Each apartment lives at `apartments/<id>/apartment.json` and is referenced from `apartments/index.json`. Schema:
+Users upload a JPG, PNG, or PDF. Images are stored directly; PDFs are rendered to PNG via pdf.js (page 1 at 2x scale). After processing, a metadata form collects apartment name (required), sqft, room names, and notes. The image blob + metadata are saved to IndexedDB with a UUID. On subsequent visits, the floorplan auto-loads from IndexedDB.
 
-```json
-{
-  "id": "elan-344",
-  "name": "Elan #344",
-  "building": "...",
-  "address": "...",
-  "unit": "344",
-  "sqft": 1047,
-  "beds": 2, "baths": 2,
-  "floorplan": { "src": "./floorplan.jpg", "width": 1400, "height": 1072 },
-  "rooms": [{ "name": "Living room", "wFt": 16, "dFt": 12 }, ...],
-  "notes": ["...", "..."]
-}
-```
-
-The URL parameter `?apt=<id>` selects which apartment to load; default is `apartments/index.json`'s `default`.
+Uploading a new floorplan replaces the current one (with a confirmation dialog). The old UUID's localStorage keys become orphaned but harmless.
 
 ### File map
 
 ```
 apartment-stager/
-├── index.html              shell, toolbar, sidebars, modal, footer
+├── index.html              shell, toolbar, sidebars, upload overlay, modal, footer
 ├── src/
 │   ├── app.js              entry point, async boot, event wiring
 │   ├── state.js            single mutable state object + helpers
 │   ├── ui.js               $, $$, escapeHtml, modal, status bar
-│   ├── persistence.js      localStorage I/O (per-apartment scoped)
+│   ├── storage.js          IndexedDB wrapper for uploaded floorplan images
+│   ├── upload.js           upload flow, PDF processing, metadata form, state bridge
+│   ├── persistence.js      localStorage I/O (per-floorplan scoped)
 │   ├── library-data.js     preset furniture list + color palette
 │   ├── canvas.js           Konva stage/layers/draw functions, view transform
 │   ├── tools.js            tool switch + keyboard shortcuts
@@ -148,11 +135,6 @@ apartment-stager/
 │   ├── layouts.js          layout list, new/dup/rename/delete, export/import
 │   ├── ai.js               build "copy prompt to Claude" modal
 │   └── styles.css          all styles
-├── apartments/
-│   ├── index.json          registry of available apartments
-│   └── elan-344/
-│       ├── apartment.json
-│       └── floorplan.jpg
 ├── docs/                   reserved for screenshots, design notes
 ├── README.md
 ├── SPEC.md                 (this file)
@@ -209,7 +191,7 @@ Item = {
 - **Multiple background layers** — toggle the unit floor plan vs. the building floor plan.
 - **Direct API calls to Claude** with a user-supplied API key, for inline suggestions.
 - **Snap-to-wall** when dragging items near a traced wall.
-- **A second apartment** under `apartments/<other-id>/` to test the multi-apartment plumbing.
+- **Multi-floorplan manager** — save and switch between multiple uploaded floorplans (IndexedDB schema already supports this).
 - **Print-friendly export** — a clean PNG/PDF of just the floor plan and items.
 - **Screenshot in the AI prompt** — render the canvas to a data URL and include it in the modal so the user can paste an image too.
 

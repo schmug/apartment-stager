@@ -18,23 +18,35 @@ export function openAiPrompt() {
     return `- (${w.x1.toFixed(1)}',${w.y1.toFixed(1)}') → (${w.x2.toFixed(1)}',${w.y2.toFixed(1)}'), length ${Math.hypot(w.x2 - w.x1, w.y2 - w.y1).toFixed(1)}'`;
   }).join("\n");
 
-  const rooms = (apt?.rooms || []).map((r) =>
-    `- ${r.name}: ${r.wFt}'×${r.dFt}'`
-  ).join("\n");
+  const rooms = (apt?.rooms || []).map((r) => {
+    if (r.wFt && r.dFt) return `- ${r.name}: ${r.wFt}'×${r.dFt}'`;
+    return `- ${r.name}`;
+  }).join("\n");
 
   const notes = (apt?.notes || []).map((n) => `- ${n}`).join("\n");
+
+  // Build apartment header, omitting fields that are null/missing
+  let aptLine = `- Unit: ${apt?.name || "(unknown)"}`;
+  if (apt?.sqft) aptLine += `, ${apt.sqft} sq ft`;
+  if (apt?.beds || apt?.baths) aptLine += `, ${apt?.beds || "?"} bed / ${apt?.baths || "?"} bath`;
+
+  let buildingLine = "";
+  if (apt?.building || apt?.address) {
+    buildingLine = `\n- Building: ${apt?.building || ""} ${apt?.address ? "(" + apt.address + ")" : ""}`;
+  }
+
+  const sparse = !apt?.sqft && !apt?.beds && !apt?.baths && (apt?.rooms || []).length === 0;
 
   const prompt = `I'm staging my new apartment and I'd like layout suggestions.
 
 # Apartment
-- Unit: ${apt?.name || "(unknown)"}, ${apt?.sqft || "?"} sq ft, ${apt?.beds || "?"} bed / ${apt?.baths || "?"} bath
-- Building: ${apt?.building || ""} ${apt?.address ? "(" + apt.address + ")" : ""}
+${aptLine}${buildingLine}
 
 ## Rooms
 ${rooms || "(none)"}
 
 ## Notes
-${notes || "(none)"}
+${notes || "(none)"}${sparse ? "\n\n_Note: Limited apartment details provided. Use placed furniture positions and wall measurements as the primary spatial reference._" : ""}
 
 # Current Layout: "${L.name}"
 Calibration: ${L.calibrated ? `${f.toFixed(2)} px/ft (calibrated)` : "default 30 px/ft (NOT calibrated)"}
