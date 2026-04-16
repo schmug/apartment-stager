@@ -4,19 +4,19 @@ This file is project memory for Claude Code working on `apartment-stager`. Read 
 
 ## What this is
 
-A small browser-based floor plan staging tool for one user. Single-page app, no backend, no framework, no bundler. Plain HTML + ES modules + Konva.js (loaded from CDN). Deployed as a static site to Cloudflare Pages.
+A browser-based floor plan staging tool for anyone. Single-page app, no backend, no framework, no bundler. Plain HTML + ES modules + Konva.js + pdf.js (both loaded from CDN). Deployed as a static site to Cloudflare Pages.
 
-The tool lets the user trace over a floor plan PDF/image, calibrate the real-world scale, and drag to-scale furniture placeholders into rooms to compare layouts. See `SPEC.md` for the full product spec.
+Users upload their own floor plan (JPG/PNG/PDF), calibrate the real-world scale, and drag to-scale furniture placeholders into rooms to compare layouts. See `SPEC.md` for the full product spec.
 
 ## Current state
 
-Functional MVP. All five primary features work: Select, Wall, Calibrate (with magnifier), Crop (with magnifier), and the furniture library with rotate/resize/label/color. Multiple named layouts persist in localStorage. Export/import works. The "AI Suggestions" button copies a structured prompt to clipboard.
+Publicly usable. Users upload a floorplan via drag-and-drop or file picker, fill a minimal metadata form (name, sqft, rooms), and start staging. The uploaded image persists in IndexedDB; layouts and prefs persist in localStorage scoped by UUID. All five primary features work: Select, Wall, Calibrate (with magnifier), Crop (with magnifier), and the furniture library with rotate/resize/label/color. Multiple named layouts persist across reloads. Export/import works. The "AI Suggestions" button copies a structured prompt to clipboard.
 
 Deployed at <https://apartment-stager.pages.dev> via the Cloudflare Pages GitHub integration. Source lives at <https://github.com/schmug/apartment-stager> (private). `git push` to `main` auto-deploys.
 
 ## How to run locally
 
-The app requires being served over HTTP (not opened with `file://`) because it `fetch()`es `apartments/index.json`. Any static server works:
+The app requires being served over HTTP (not opened with `file://`) because ES modules and IndexedDB need it. Any static server works:
 
 ```bash
 # Option 1: Python (no install needed)
@@ -62,20 +62,19 @@ See `SPEC.md` for the full file map. Quick orientation:
 - `index.html` — shell, toolbar, sidebars, modal markup. Loads `src/app.js` as a module.
 - `src/app.js` — entry point. Async boot, wires all DOM events, kicks off rendering.
 - `src/state.js` — single mutable `state` object. Every other module imports it.
+- `src/storage.js` — IndexedDB wrapper for persisting uploaded floorplan images.
+- `src/upload.js` — upload flow orchestration: file processing, PDF rendering, metadata form, state bridge.
 - `src/canvas.js` — Konva stage + layers + the main `redrawAll()` / `drawX()` functions. **Coordinate transforms live here.**
 - `src/tools.js` — tool switching, keyboard shortcuts.
 - One file per feature: `calibrate.js`, `walls.js`, `crop.js`, `loupe.js`, `items.js`, `selection.js`, `layouts.js`, `ai.js`.
 - `src/library-data.js` — preset furniture list. Edit this to add/remove standard pieces.
-- `src/persistence.js` — localStorage I/O, scoped per apartment id.
+- `src/persistence.js` — localStorage I/O, scoped per floorplan UUID.
 - `src/ui.js` — `$`, `escapeHtml`, modal helpers, status bar.
-- `apartments/<id>/apartment.json` — per-apartment manifest. Load via `?apt=<id>` URL param.
-- `apartments/<id>/floorplan.jpg` — the actual image (referenced from the manifest).
-- `apartments/index.json` — registry, with a `default` field.
 
 ## Conventions
 
 - **No bundler. No framework. No TypeScript.** If you find yourself reaching for one, ask Cory first. The whole point is "easy to read, easy to edit, no build step."
-- **No external runtime deps** beyond Konva from CDN. Don't add npm runtime deps.
+- **No external runtime deps** beyond Konva and pdf.js from CDN. Don't add npm runtime deps.
 - **ES modules with relative paths and `.js` extensions** (`import { x } from "./state.js"`). This is a hard requirement for native browser ES modules.
 - **One mutable `state` object** in `state.js`. Don't introduce a second one. Don't introduce Redux/Zustand/etc.
 - **Mutate then redraw.** After mutating state, call `redrawAll()` (full) or a more targeted `drawItems()` / `drawWalls()` / `drawBackground()`. There is no observer pattern.
@@ -98,24 +97,23 @@ When a crop is applied, the bg image is positioned at `(crop.x, crop.y)` in worl
 
 ## State and persistence
 
-`localStorage` keys are scoped per apartment id:
+Two storage layers:
 
-- `apartment-stager:<id>:layouts:v1`
-- `apartment-stager:<id>:bg:v1`
+- **IndexedDB** (`apartment-stager` DB, `floorplans` store) — the uploaded image blob + metadata. One record at a time, keyed by UUID (`crypto.randomUUID()`). Managed by `src/storage.js`.
+- **localStorage**, scoped per floorplan UUID:
+  - `apartment-stager:<uuid>:layouts:v1`
+  - `apartment-stager:<uuid>:bg:v1`
 
 The `:v1` suffix is intentional — bump it if you make a backwards-incompatible schema change to layouts or bg prefs, and write a migration.
 
 Boot order (in `src/app.js`):
 
 1. Init modal + late-bound select callbacks.
-2. `loadApartment()` — fetch `apartments/index.json`, then the per-apartment manifest.
-3. `loadBgPrefs()` (depends on `state.apartment.id`).
-4. Wire all DOM events.
-5. `loadLayouts()`; if empty, create "Layout 1".
-6. `loadFloorplan()` — async, sets `state.floorplanLoaded = true` when done and triggers a redraw.
-7. Initial `fitStage()` + `zoomFit`.
+2. Wire all DOM events + upload buttons + pdf.js worker.
+3. `loadOrUploadFloorplan()` — check IndexedDB for a saved floorplan. If found, populate `state.apartment` from the record. If not, show the upload overlay and wait for user to upload + fill metadata form.
+4. `postFloorplanLoad()` — `loadBgPrefs()`, `loadLayouts()` (create "Layout 1" if empty), `loadFloorplan()`, render UI.
 
-Order matters. If you reorder, double-check that the apartment id is set before any persistence call.
+Order matters. `state.apartment.id` must be set before any persistence call (it scopes the localStorage keys).
 
 ## Adding a new feature — checklist
 
@@ -127,20 +125,24 @@ Order matters. If you reorder, double-check that the apartment id is set before 
 - Update `SPEC.md` if it changes user-visible behavior or the data model.
 - Update this `CLAUDE.md` if it changes a convention or adds a non-obvious gotcha.
 
-## Adding a new apartment
+## Upload flow
 
-1. `mkdir apartments/<new-id>`.
-2. Drop in `floorplan.jpg`.
-3. Create `apartment.json` with the schema documented in `SPEC.md` (and check `apartments/elan-344/apartment.json` as a reference).
-4. Add an entry to `apartments/index.json`.
-5. Open with `?apt=<new-id>` to test, or change `default` in `index.json`.
+Users upload a floorplan via the landing page overlay (drag-and-drop or file picker). The flow:
 
-The `floorplan.width` and `floorplan.height` fields must match the actual image dimensions or coordinate math breaks.
+1. User drops/selects a JPG, PNG, or PDF file.
+2. Images are used directly; PDFs are rendered to PNG via pdf.js (page 1, 2x scale).
+3. Image dimensions are read from `Image.onload` (or pdf.js viewport for PDFs).
+4. A metadata form collects: name (required), sqft, rooms (comma-separated), notes.
+5. The image blob + metadata + a UUID are saved to IndexedDB.
+6. `state.apartment` is populated from the record (same shape the rest of the app expects).
+7. On subsequent visits, the floorplan auto-loads from IndexedDB — no upload needed.
+
+"New Floor Plan" button replaces the current floorplan (with confirmation). "Edit Info" re-opens the metadata form.
 
 ## Things to NOT do
 
 - **Don't add a bundler** without asking first. Ditto frameworks (React/Vue/Svelte/Solid).
-- **Don't add npm runtime dependencies.** Konva from CDN is the only third-party runtime code allowed.
+- **Don't add npm runtime dependencies.** Konva and pdf.js from CDN are the only third-party runtime code allowed.
 - **Don't add a backend.** This is a static site by design. If a feature needs a backend, raise it as an open question, don't sneak one in.
 - **Don't store API keys in the repo.** If we add direct Claude API calls in the future, the key goes in a settings panel + localStorage, never in committed code.
 - **Don't reformat files you aren't editing.** Cory's diffs should be small.
@@ -163,7 +165,10 @@ The `floorplan.width` and `floorplan.height` fields must match the actual image 
 - **The `applyView()` function applies the same transform to all four layers.** Don't add a layer without including it in `applyView()`.
 - **Konva text inside a rotated group rotates with the group.** The label on furniture items rotates with the item, which is what we want.
 - **`localStorage.setItem` can throw** in private browsing or when quota is exceeded. We swallow the error, which is fine for now but worth a status message if it becomes an issue.
-- **`fetch()` fails with `file://`.** The app must be served over HTTP. The README mentions this; don't remove it.
+- **`file://` doesn't work.** The app must be served over HTTP because ES modules and IndexedDB require it.
+- **IndexedDB may be unavailable** in some private browsing modes. The boot flow catches the error and falls back to showing the upload overlay every session. Large PDFs rendered at 2x scale can produce 5-10MB PNGs; IndexedDB quota is typically 50MB+ per origin.
+- **Blob URLs must be revoked.** `src/upload.js` tracks `_currentBlobUrl` and revokes it before creating a new one to avoid memory leaks on re-upload.
+- **pdf.js worker.** The worker source URL is set in `boot()` via `pdfjsLib.GlobalWorkerOptions.workerSrc`. If pdf.js fails to load (CDN down, blocked by CSP), PDF uploads fail gracefully with an error message; JPG/PNG still work.
 - **Konva hit detection breaks in Brave with Shields on.** Brave's fingerprinting protection farbles `canvas.getImageData()` results, which silently breaks Konva's hit canvas — shapes render fine but clicks never select anything. `stage.getAllIntersections(point)` called from the console still finds the correct shape, but during a real mouse event `e.target === stage` and `stage.getIntersection(pointer)` returns `null` at the exact same point. Works fine in Chrome. Fix is user-side: click the Brave lion icon on the site and disable Shields, or set "Allow all fingerprinting" for that origin. Any canvas library that uses a pixel-based hit canvas (Fabric.js, PixiJS, etc.) has the same issue. If this ever needs a real code fix, the approach is JS-side geometric hit testing against `L.items` in `wireStageEvents()`, bypassing Konva's event system for selection clicks.
 
 ## Common Claude Code commands

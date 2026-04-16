@@ -6,6 +6,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <link rel="stylesheet" href="./src/styles.css" />
 <script src="https://unpkg.com/konva@9.3.16/konva.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.9.155/pdf.min.js"></script>
 </head>
 <body>
 <div class="app">
@@ -46,6 +47,10 @@
   <aside class="left">
     <h3>Apartment</h3>
     <div class="notes" id="aptNotes">Loading…</div>
+    <div class="btn-row" style="margin-top:6px">
+      <button id="editInfo" title="Edit apartment info">Edit Info</button>
+      <button id="uploadNew" title="Upload a different floor plan">New Floor Plan</button>
+    </div>
     <hr />
     <h3>Furniture Library</h3>
     <div class="muted" style="font-size:10px;margin-bottom:6px">Click to add to canvas. Sizes shown are W×D in feet.</div>
@@ -73,6 +78,15 @@
     </div>
     <canvas id="loupe" width="180" height="180"></canvas>
     <div id="cropOverlay"></div>
+    <div id="uploadOverlay" class="upload-overlay" style="display:none">
+      <div class="upload-drop-zone" id="dropZone">
+        <h2 style="margin-top:0;font-size:20px">Upload a Floor Plan</h2>
+        <p>Drag and drop an image or PDF, or click to browse</p>
+        <button id="browseBtn" style="font-size:14px;padding:10px 24px;margin:12px 0">Choose File</button>
+        <input type="file" id="floorplanInput" accept="image/jpeg,image/png,application/pdf" hidden>
+        <p class="muted" style="font-size:11px;margin-bottom:0">Supports JPG, PNG, and PDF. Everything stays in your browser.</p>
+      </div>
+    </div>
   </main>
 
   <aside class="right">

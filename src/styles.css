@@ -289,3 +289,35 @@ details[open] summary { color: var(--text); }
 
 .btn-row { display: flex; gap: 6px; flex-wrap: wrap; }
 .btn-row button { flex: 1; font-size: 11px; padding: 5px 6px; }
+
+/* Upload overlay */
+.upload-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(10, 14, 22, 0.95);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 70;
+}
+.upload-drop-zone {
+  border: 2px dashed var(--line);
+  border-radius: 12px;
+  padding: 48px;
+  text-align: center;
+  max-width: 480px;
+  transition: border-color 0.2s, background 0.2s;
+}
+.upload-drop-zone.drag-over {
+  border-color: var(--accent);
+  background: rgba(91, 141, 239, 0.08);
+}
+
+/* Disabled state before floorplan is loaded */
+.app.no-floorplan .left,
+.app.no-floorplan .right,
+.app.no-floorplan .toolbar .tool-btn,
+.app.no-floorplan .toolbar .right {
+  opacity: 0.4;
+  pointer-events: none;
+}
